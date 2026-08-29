@@ -1,0 +1,211 @@
+desc:MPE Reduce
+
+// Folds a wide MPE zone onto a smaller block of MIDI channels, using
+// per-note voice allocation rather than arithmetic. Each incoming note
+// is given a free output channel and keeps it until note-off, so its
+// pitch bend, pressure and CC74 stay its own. Intended for driving
+// multitimbral hardware (N parts, same patch on each) from an MPE
+// controller whose zone width cannot be reduced at the source.
+
+// =====================
+// OUTPUT RANGE
+// =====================
+slider1:1<1,16,1>Start channel
+slider2:8<1,16,1>Channels
+
+// =====================
+// OPTIONS
+// =====================
+slider3:2<0,2,1{Drop,First channel,Broadcast}>Global channel (ch 1)
+slider4:0<0,1,1{Steal oldest,Ignore new note}>When all channels busy
+
+@init
+  MAXCH = 16;
+
+  m_out   = 0;    // in ch  -> out ch, -1 = unmapped
+  m_cnt   = 16;   // in ch  -> notes currently held
+  o_in    = 32;   // out ch -> in ch owning it, -1 = free
+  o_age   = 48;   // out ch -> allocation serial, for stealing
+  o_note  = 64;   // out ch -> note sounding, -1 = none
+  l_bend  = 80;   // in ch  -> last pitch bend seen, 14-bit
+  l_press = 96;   // in ch  -> last channel pressure seen
+  l_cc74  = 112;  // in ch  -> last CC74 seen
+
+  i = 0;
+  while (i < MAXCH) (
+    m_out[i]   = -1;  m_cnt[i]   = 0;
+    o_in[i]    = -1;  o_age[i]   = 0;   o_note[i] = -1;
+    l_bend[i]  = 8192;
+    l_press[i] = 0;
+    l_cc74[i]  = 64;
+    i += 1;
+  );
+  serial = 1;
+
+  base  = 0;
+  count = 8;
+
+  // lowest-numbered free output channel, or -1
+  function find_free() local(i, oc)
+  (
+    i = 0; oc = -1;
+    while (i < count && oc < 0) (
+      o_in[base + i] < 0 ? (oc = base + i);
+      i += 1;
+    );
+    oc;
+  );
+
+  // busy output channel allocated longest ago, or -1
+  function find_oldest() local(i, oc, best, bestage)
+  (
+    i = 0; best = -1; bestage = 0;
+    while (i < count) (
+      oc = base + i;
+      o_in[oc] >= 0 && (best < 0 || o_age[oc] < bestage) ? (
+        best = oc; bestage = o_age[oc];
+      );
+      i += 1;
+    );
+    best;
+  );
+
+@slider
+  base  = max(1, min(16, slider1)) - 1;        // 0-based first output channel
+  count = max(1, min(16 - base, slider2));     // clamped to fit within 1..16
+  glob_mode  = slider3;
+  steal_mode = slider4;
+  need_reset = 1;                              // old mappings may be out of range now
+
+@block
+  // --- slider change: release everything and start clean
+  need_reset ? (
+    i = 0;
+    while (i < MAXCH) (
+      o_in[i] >= 0 && o_note[i] >= 0 ? midisend(0, 0x80 | i, o_note[i], 0);
+      m_out[i] = -1;  m_cnt[i]  = 0;
+      o_in[i]  = -1;  o_age[i]  = 0;  o_note[i] = -1;
+      i += 1;
+    );
+    need_reset = 0;
+  );
+
+  while (midirecv(offset, msg1, msg2, msg3)) (
+    status = msg1 & 0xF0;
+    ch     = msg1 & 0x0F;   // 0 = MIDI channel 1
+
+    status < 0x80 || status > 0xE0 ?
+    (
+      // system messages: untouched
+      midisend(offset, msg1, msg2, msg3);
+    ) :
+
+    // --- MPE global channel
+    (ch == 0) ?
+    (
+      // glob_mode 0 sends nothing at all: the master channel is dropped.
+      glob_mode == 1 ? (
+        midisend(offset, status | base, msg2, msg3);
+      ) :
+      glob_mode == 2 ? (
+        // Broadcast: notes would sound N times, so those go to the first
+        // channel only. Everything else (sustain pedal, RPNs, master bend)
+        // is meant for the whole zone and goes to every part.
+        (status == 0x80 || status == 0x90 || status == 0xA0) ?
+          midisend(offset, status | base, msg2, msg3) :
+        (
+          i = 0;
+          while (i < count) (
+            midisend(offset, status | (base + i), msg2, msg3);
+            i += 1;
+          );
+        );
+      );
+    ) :
+
+    // --- member channels
+    (
+      // NOTE ON
+      (status == 0x90 && msg3 > 0) ?
+      (
+        oc = m_out[ch];
+        oc < 0 ?
+        (
+          oc = find_free();
+          oc < 0 ?
+          (
+            steal_mode == 0 ?
+            (
+              oc = find_oldest();
+              oc >= 0 ? (
+                o_note[oc] >= 0 ? midisend(offset, 0x80 | oc, o_note[oc], 0);
+                vic = o_in[oc];
+                vic >= 0 ? ( m_out[vic] = -1; m_cnt[vic] = 0; );
+              );
+            ) :
+            ( oc = -1; );
+          );
+          oc >= 0 ?
+          (
+            o_in[oc]  = ch;
+            m_out[ch] = oc;
+            m_cnt[ch] = 0;
+            o_age[oc] = serial; serial += 1;
+
+            // MPE controllers set bend/slide/press before the note-on, when
+            // this channel had no mapping yet. Replay that state onto the
+            // freshly assigned channel so the note starts where it should
+            // instead of inheriting the previous note's.
+            midisend(offset, 0xE0 | oc, l_bend[ch] & 0x7F, (l_bend[ch] / 128) & 0x7F);
+            midisend(offset, 0xB0 | oc, 74, l_cc74[ch]);
+            midisend(offset, 0xD0 | oc, l_press[ch], 0);
+          );
+        );
+        oc >= 0 ? (
+          o_note[oc] = msg2;
+          m_cnt[ch] += 1;
+          midisend(offset, 0x90 | oc, msg2, msg3);
+        );
+      ) :
+
+      // NOTE OFF (including note-on at velocity 0)
+      (status == 0x80 || status == 0x90) ?
+      (
+        oc = m_out[ch];
+        oc >= 0 ? (
+          relvel = status == 0x80 ? msg3 : 0;   // keep release velocity if sent
+          midisend(offset, 0x80 | oc, msg2, relvel);
+          m_cnt[ch] -= 1;
+          m_cnt[ch] <= 0 ? (
+            m_cnt[ch] = 0;
+            m_out[ch] = -1;
+            o_in[oc]  = -1;
+            o_note[oc] = -1;
+          );
+        );
+      ) :
+
+      // PITCH BEND
+      (status == 0xE0) ?
+      (
+        l_bend[ch] = msg2 + msg3 * 128;
+        oc = m_out[ch];
+        oc >= 0 ? midisend(offset, 0xE0 | oc, msg2, msg3);
+      ) :
+
+      // CHANNEL PRESSURE
+      (status == 0xD0) ?
+      (
+        l_press[ch] = msg2;
+        oc = m_out[ch];
+        oc >= 0 ? midisend(offset, 0xD0 | oc, msg2, msg3);
+      ) :
+
+      // CC (CC74 latched for replay), and everything else with a mapping
+      (
+        status == 0xB0 && msg2 == 74 ? (l_cc74[ch] = msg3);
+        oc = m_out[ch];
+        oc >= 0 ? midisend(offset, status | oc, msg2, msg3);
+      );
+    );
+  );

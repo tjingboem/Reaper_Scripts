@@ -10,6 +10,10 @@ rather than staying here (MidiLog did exactly that, 7 Aug 2026).
 
 ## JSFX
 
+Each effect has a full manual in `JSFX/doc/`, named after the script.
+The entries below are one-paragraph summaries; the manuals carry the
+setup detail, the reasoning, and the known bugs.
+
 **MIDI CC+ Remapper** — remaps MIDI expression messages into different
 CC numbers, channels, and value ranges. Four independent remap
 sections, each with its own input/output scaling: CC → CC (with an
@@ -18,11 +22,21 @@ CC, and Pitchbend → CC (14-bit input scaled down to a 7-bit CC value).
 Useful for adapting a controller's expression output to whatever a
 downstream instrument actually expects.
 
-**MPE channel Remapper** — compresses an MPE zone's note channels down
-to a smaller range. Channel 1 (the MPE global/master channel) always
-passes through untouched; channels 2-16 get remapped based on a
-configurable channel count (1-15), for feeding a wide MPE zone into
-something that only listens on fewer channels.
+**MPE Reduce** — folds a wide MPE zone onto a smaller block of MIDI
+channels using per-note voice allocation: each note-on takes a free
+output channel and holds it until note-off, so its pitch bend, pressure
+and CC74 stay its own instead of colliding with another note's.
+Configurable output start channel and channel count, a global-channel
+policy (drop / first channel / broadcast to the whole range), and a
+choice of stealing the oldest note or ignoring the new one when all
+channels are busy. On allocation it replays the input channel's latched
+bend/CC74/pressure onto the assigned channel, since MPE controllers send
+those *before* the note-on. Written 29 Aug 2026 to replace **MPE channel
+Remapper**, whose stateless `(ch-1) % N` fold was only correct when at
+most one note sounded at a time; the use case is driving multitimbral
+hardware (N parts, same patch on each) from a Seaboard on Linux, where
+ROLI Dashboard can't narrow the zone at the source. Its manual covers
+setup, the pitch-bend-range trap, and the latch/replay design.
 
 **Randomize MIDI Channel for Notes** — scatters incoming note MIDI
 across a channel range (configurable min/max, 1-16) using one of three
@@ -42,8 +56,8 @@ parameter type, with old→new values and inter-event timing — useful
 for seeing exactly what a curve is doing to real incoming gestures, not
 just guessing from the knob position.
 
-**test** — empty placeholder, not a real script.
-
 ## Lua
 
-**test** — empty placeholder, not a real script.
+Empty. The `Lua/` directory is where ReaScripts would go; nothing lives
+there yet, and git won't preserve the folder while it holds no tracked
+files.
