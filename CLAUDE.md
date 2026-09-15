@@ -44,7 +44,12 @@ assignment strategies: Cyclic, Swing, or Random (seeded). This is the
 direct precedent for MidiCloud's At Will channel mode (7 Aug 2026) —
 same idea (channel diversification for multi-timbral triggering, not
 expression isolation), applied here to live MIDI input generally rather
-than a captured buffer.
+than a captured buffer. Only notes are rechanneled — CC/bend/pressure
+stay on their original channel, so this scatters notes rather than
+distributing full per-note expression (for that, use MPE Reduce). An
+MPE Mode switch (added 15 Sept 2026) reserves channel 1 as Global and
+excludes it from assignment, matching the "16 independent voices, or 15
++ channel 1 Global" split ReaSamp and Scanned2 both use internally.
 
 **MPE Scaler** — reshapes MPE expression data (Note-On Velocity,
 Channel Pressure, CC74 Brightness, Pitch Bend) through independent

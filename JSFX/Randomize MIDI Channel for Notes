@@ -7,6 +7,7 @@ slider1:1<1,16,1>Min channel
 slider2:16<1,16,1>Max channel
 slider3:0<0,2,1{Cyclic,Swing,Random}>Mode
 slider4:0<0,1,0.001>Random Seed
+slider5:0<0,1,1{Off,On}>MPE Mode (reserve ch1 as Global)
 
 //---------------------------------------------------
 @init
@@ -32,6 +33,7 @@ max_ch = slider2 - 1;
 mode   = slider3|0;
 
 rand_seed = slider4;
+mpe_mode  = slider5|0;
 
 // Swap if needed
 (min_ch > max_ch) ?
@@ -40,6 +42,13 @@ rand_seed = slider4;
   min_ch = max_ch;
   max_ch = temp;
 );
+
+// MPE Mode: channel 1 (index 0) is Global, never an assignment target --
+// same precedent as ReaSamp's own internal reassignment ("16 independent
+// voices, MPE 15 where channel 1 is Global"). Clamp the floor regardless
+// of what Min channel is set to, so turning MPE Mode on can't silently
+// leave Global in the assignable pool.
+(mpe_mode && min_ch < 1) ? min_ch = 1;
 
 
 //---------------------------------------------------
@@ -55,7 +64,7 @@ while (midirecv(offset, msg1, msg23))
     stack_base = note * note_stack_size;
 
     // NOTE ON
-    (status == 0x90 && vel > 0) ?
+    (status == 0x90 && vel > 0 && !(mpe_mode && chan == 0)) ?
     (
         range = max_ch - min_ch + 1;
 
@@ -110,7 +119,7 @@ while (midirecv(offset, msg1, msg23))
     );
 
     // NOTE OFF
-    ((status == 0x80) || (status == 0x90 && vel == 0)) ?
+    ((status == 0x80 || (status == 0x90 && vel == 0)) && !(mpe_mode && chan == 0)) ?
     (
         j = note_stack_size - 1;
         new_ch = chan;

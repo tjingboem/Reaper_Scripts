@@ -20,6 +20,18 @@ inverted or empty.
 
 **Random Seed** (0–1) feeds the RNG in Random mode; ignored otherwise.
 
+**MPE Mode** (Off/On) — when On, channel 1 is reserved as Global and is
+never handed out as an assignment target, regardless of what Min channel
+is set to (the floor is silently clamped to at least channel 2). Notes
+and note-offs arriving on channel 1 pass through completely untouched —
+this script only ever rechannels notes, and Global by MPE convention
+doesn't carry notes anyway. Matches the same "16 independent voices, or
+15 + channel 1 as Global" split used internally by ReaSamp and by
+Scanned2's own native MPE Mode switch — turn this on when feeding a
+downstream instrument that expects that split, off when the receiving
+end just wants plain channel diversification across the full 1–16
+range.
+
 ## The three modes
 
 **Cyclic** walks the range in order and wraps: with channels 1–4 you
