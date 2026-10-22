@@ -63,6 +63,15 @@ just guessing from the knob position.
 
 ## Lua
 
-Empty. The `Lua/` directory is where ReaScripts would go; nothing lives
-there yet, and git won't preserve the folder while it holds no tracked
-files.
+**MIDI Channel Splitter** (`Lua/MIDI Channel Splitter.lua`, written 22 October 2026, tested offline against a mock
+`reaper` only, not yet in REAPER) — sends each MIDI channel of the selected track to its own synth track, so that
+every channel gets its own instance of a synth (and therefore its own pitch bend). For every channel it creates a
+track, adds a MIDI-only send from the source track (audio none, MIDI source channel = that channel, destination =
+keep the channel, or force channel 1) and adds a synth by name (default ReaSynth, empty = none). The source track
+and its items are untouched. The new tracks sit in a collapsed folder under the source (one thin line) and are
+tagged (`P_EXT:MIDI_CHANNEL_SPLITTER` = the source's GUID), so Build again replaces the set and Remove deletes it.
+Channels are either detected (notes and controller events including pitch bend, of the selected items on the
+source track, or of all its items) or a typed range. Origin: ReaAC's Spectral module writes a tuned bank of
+channels (one fixed pitch bend per channel) and ReaSynth has one global bend; it replaces the older `MPE
+duplicate.lua`, which duplicates a whole track including its items and only edits receives that already exist.
+No manual yet.
